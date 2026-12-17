@@ -10,6 +10,7 @@ import os
 import statistics
 import subprocess
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
 from urllib.request import urlopen
 
@@ -72,6 +73,22 @@ def read_sections(text):
     return headers, sections
 
 
+def euclidean_distances(points):
+    ratios = [tuple(value.as_integer_ratio() for value in point) for point in points]
+    scale = math.lcm(*(denominator for point in ratios for _, denominator in point))
+    grid = [tuple(numerator * (scale // denominator) for numerator, denominator in point)
+            for point in ratios]
+
+    def rounded_distance(first, second):
+        dx = first[0] - second[0]
+        dy = first[1] - second[1]
+        # Floor the doubled distance in grid units before applying the half-up rule.
+        doubled = math.isqrt(4 * (dx * dx + dy * dy))
+        return (doubled + scale) // (2 * scale)
+
+    return [[rounded_distance(a, b) for b in grid] for a in grid]
+
+
 def read_instance(row):
     name = row["instance"]
     text = (DATA / f"{name}.vrp").read_text(encoding="utf-8-sig")
@@ -90,11 +107,10 @@ def read_instance(row):
     node_ids = [depot, *(node for node in original_order if node != depot)]
     coordinates = None
     if headers["EDGE_WEIGHT_TYPE"] == "EUC_2D":
-        coords = {int(node): (float(x), float(y)) for node, x, y in sections["NODE_COORD_SECTION"]}
-        coordinates = [coords[node] for node in node_ids]
-        distance = [[int(math.hypot(coords[a][0] - coords[b][0],
-                                   coords[a][1] - coords[b][1]) + 0.5)
-                     for b in node_ids] for a in node_ids]
+        coords = {int(node): (Decimal(x), Decimal(y)) for node, x, y in sections["NODE_COORD_SECTION"]}
+        points = [coords[node] for node in node_ids]
+        coordinates = [(float(x), float(y)) for x, y in points]
+        distance = euclidean_distances(points)
     elif headers["EDGE_WEIGHT_TYPE"] == "EXPLICIT" and headers["EDGE_WEIGHT_FORMAT"] == "LOWER_ROW":
         weights = [int(value) for line in sections["EDGE_WEIGHT_SECTION"] for value in line]
         if len(weights) != size * (size - 1) // 2:
